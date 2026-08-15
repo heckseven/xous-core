@@ -437,6 +437,10 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
     testing::tests();
     let mut bw_thresh: u8 = 128;
     let mut qr_request: Option<xous::MessageEnvelope> = None;
+    // The last camera frame, snapshotted before the abort path clears the panel.
+    // AcquireFrame cannot read it off the display afterwards: ending a scan wipes the
+    // "frozen" frame straight away, so anything read later is a blank screen.
+    let mut last_camera_frame = [0u32; 512];
     let mut kbd_listeners: Vec<(CID, usize)> = Vec::new();
     let mut dry_run = false;
     #[allow(unused_mut)]
@@ -451,23 +455,28 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
             match opcode {
                 #[cfg(all(not(feature = "hosted-baosec"), feature = "board-baosec"))]
                 GfxOpcode::AcquireFrame => {
-                    // The camera path has already thresholded this frame and blitted it to
-                    // the panel, so hand back the panel buffer rather than reprocessing the
-                    // 256x240 sensor frame. Layout matches the badge's [u32; 512] bitmaps.
+                    // Hand back the snapshot taken when the scan ended, not the live panel:
+                    // the camera path already thresholded that frame to 1bpp, so its layout
+                    // matches the badge's [u32; 512] bitmaps with no reprocessing.
                     let mut buf = unsafe {
                         xous_ipc::Buffer::from_memory_message_mut(
                             msg.body.memory_message_mut().unwrap(),
                         )
                     };
                     let mut capture = buf.to_original::<FrameCapture, _>().unwrap();
-                    let fb = display.buffer();
-                    if fb.len() == capture.bits.len() {
-                        capture.bits.copy_from_slice(fb);
+                    if last_camera_frame.len() == capture.bits.len() {
+                        capture.bits.copy_from_slice(&last_camera_frame);
                         capture.ok = true;
+                        // Consume it. This opcode does not check who is asking, and the gfx
+                        // server takes unlimited connections, so a frame left sitting here is
+                        // readable by anything on the badge that draws to the screen. Clearing
+                        // on read keeps that to the single handover it was captured for.
+                        // 512 word writes, once per capture - not in any per-frame path.
+                        last_camera_frame.fill(0);
                     } else {
                         log::warn!(
-                            "AcquireFrame: panel buffer is {} words, expected {}",
-                            fb.len(),
+                            "AcquireFrame: snapshot is {} words, expected {}",
+                            last_camera_frame.len(),
                             capture.bits.len()
                         );
                         capture.ok = false;
@@ -534,6 +543,11 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
                             display
                                 .redraw()
                                 .unwrap_or_else(|_| display_timeout_handler(&udma_global, &mut display));
+
+                            // Start from a blank slate: a scan that ends without a capture
+                            // would otherwise leave its last frame readable until the next
+                            // one overwrote it.
+                            last_camera_frame.fill(0);
 
                             // this will defer response until later
                             qr_request = msg_opt.take();
@@ -727,6 +741,17 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
                         qr::find_finders(&mut candidates, &frame, bw_thresh, IMAGE_WIDTH) as isize;
                     // blit raw camera fb to display
                     blit_to_display(&mut display, &frame, true, &mut bw_thresh);
+                    // Snapshot here for AcquireFrame: this is the frame with no overlay text
+                    // on it yet ("Scan QR code...", "Decoding...", "Success!" are drawn over
+                    // the top below, and would otherwise be baked into every saved photo).
+                    // Taking it per-frame also means the capture does not depend on when the
+                    // scan ends or on the panel still holding anything afterwards.
+                    {
+                        let fb = display.buffer();
+                        if fb.len() == last_camera_frame.len() {
+                            last_camera_frame.copy_from_slice(fb);
+                        }
+                    }
                     if candidates.len() == 3 {
                         gfx::msg(
                             &mut display,
