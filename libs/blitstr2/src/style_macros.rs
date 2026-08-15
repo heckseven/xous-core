@@ -19,7 +19,7 @@ macro_rules! style_wrapper {
                 $rule!(extra_large_glyph, emoji_large_glyph, $ch)
             }
             GlyphStyle::DepartureMono => {
-                $rule!(tall_glyph, emoji_glyph, $ch)
+                $rule!(departure_glyph, emoji_glyph, $ch)
             }
             GlyphStyle::Tall => {
                 $rule!(tall_glyph, emoji_glyph, $ch)

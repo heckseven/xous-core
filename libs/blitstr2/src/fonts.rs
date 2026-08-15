@@ -3,6 +3,7 @@
 //
 #![allow(dead_code)]
 pub mod bold;
+pub mod departure;
 #[cfg(feature = "emoji")]
 pub mod emoji;
 #[cfg(feature = "ja")]
@@ -54,6 +55,30 @@ pub fn regular_glyph(ch: char) -> Result<GlyphSprite, usize> {
                     glyph: &regular::glyphs()[offset..end],
                     wide: regular::WIDTHS[n],
                     high: regular::MAX_HEIGHT,
+                    kern: DEFAULT_KERN,
+                    ch,
+                    invert: false,
+                    insert: false,
+                    double: false,
+                    large: false,
+                }),
+                false => Err(0),
+            }
+        }
+        _ => Err(1),
+    }
+}
+
+pub fn departure_glyph(ch: char) -> Result<GlyphSprite, usize> {
+    match departure::CODEPOINTS.binary_search(&(ch as u32)) {
+        Ok(n) => {
+            let offset = n << 3;
+            let end = offset + 8;
+            match end <= departure::glyphs().len() {
+                true => Ok(GlyphSprite {
+                    glyph: &departure::glyphs()[offset..end],
+                    wide: departure::WIDTHS[n],
+                    high: departure::MAX_HEIGHT,
                     kern: DEFAULT_KERN,
                     ch,
                     invert: false,
