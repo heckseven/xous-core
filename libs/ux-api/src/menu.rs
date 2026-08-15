@@ -220,7 +220,8 @@ impl<'a> Menu<'a> {
         for &k in keys.iter() {
             log::debug!("got key '{}'", k);
             match k {
-                '∴' => {
+                // Right is enter, alongside the historic select key.
+                '∴' | '→' => {
                     let (_, selected) = self.list.get_selected_index();
                     log::info!("selected index {}", selected);
                     let mi = &self.items[selected];
@@ -259,12 +260,16 @@ impl<'a> Menu<'a> {
                     break; // drop any characters that happened to trail the select key, it's probably a fat-finger error.
                 }
                 '←' => {
-                    // placeholder
-                    log::trace!("got left arrow");
-                }
-                '→' => {
-                    // placeholder
-                    log::trace!("got right arrow");
+                    // Left is back. Close without running an action, and reset the cursor so
+                    // reopening the menu starts at the top rather than wherever it was left.
+                    log::debug!("menu: back");
+                    self.list.set_selected(0, 0).ok();
+                    xous::send_message(
+                        self.parent_conn,
+                        xous::Message::new_scalar(self.parent_redraw_op, 0, 0, 0, 0),
+                    )
+                    .ok();
+                    break;
                 }
                 '↑' => {
                     self.list.key_action(k);
