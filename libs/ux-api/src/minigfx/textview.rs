@@ -76,7 +76,10 @@ impl From<usize> for TextOp {
 
 // roughly 168 bytes to represent the rest of the struct, and we want to fill out the 4096 byte page with text
 pub const TEXTVIEW_LEN: usize = 3072;
-pub const TEXTVIEW_DEFAULT_STYLE: GlyphStyle = GlyphStyle::Regular;
+// Every TextView starts from this style, so it is the only place that changes the font
+// everywhere at once. Setting DEFAULT_FONT in the application does not reach the menu or
+// the shared widgets, which build their own TextViews and inherit this.
+pub const TEXTVIEW_DEFAULT_STYLE: GlyphStyle = GlyphStyle::DepartureMono;
 
 #[cfg_attr(feature = "derive-rkyv", derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize))]
 #[derive(Clone)]

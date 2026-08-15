@@ -60,7 +60,7 @@ impl<'a> Modal<'a> {
     ) -> Modal<'a> {
         let line_height = if locales::LANG == "zh" {
             // zh has no "small" style
-            glyph_height_hint(GlyphStyle::Regular) as isize
+            glyph_height_hint(GlyphStyle::DepartureMono) as isize
         } else {
             glyph_height_hint(style) as isize
         };

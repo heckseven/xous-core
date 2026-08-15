@@ -88,7 +88,7 @@ impl ScrollableList {
     pub fn default() -> Self {
         let xns = xous_names::XousNames::new().unwrap();
         let gfx = Gfx::new(&xns).unwrap();
-        let default_style = GlyphStyle::Regular;
+        let default_style = GlyphStyle::DepartureMono;
         let height_hint = gfx.glyph_height_hint(default_style).unwrap();
         let mut pane = Rectangle::new(Point::new(0, 0), gfx.screen_size().unwrap());
         pane.style = DrawStyle::new(PixelColor::Dark, PixelColor::Dark, 1);
