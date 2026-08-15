@@ -84,6 +84,41 @@ impl Clone for ScrollableList {
     }
 }
 
+/// Draw four L-shaped corner marks just inside `b`, in the foreground colour.
+///
+/// This is the focus indicator for lists. Brackets read as "this one" without covering the
+/// text, so the focused row stays white-on-black like everything else on the panel.
+///
+/// The arms are clamped to a quarter of the box so short rows get proportionally shorter
+/// marks rather than four arms meeting in the middle and drawing a full outline.
+pub fn draw_corner_brackets(gfx: &Gfx, b: Rectangle) {
+    let style = DrawStyle::new(PixelColor::Light, PixelColor::Light, 1);
+    let (l, t, r, btm) = (b.tl().x, b.tl().y, b.br().x - 1, b.br().y - 1);
+    let arm_x = ((r - l) / 4).clamp(2, 6);
+    let arm_y = ((btm - t) / 4).clamp(2, 6);
+
+    let mut ol = ObjectList::new();
+    for (corner_x, corner_y, dx, dy) in
+        [(l, t, 1, 1), (r, t, -1, 1), (l, btm, 1, -1), (r, btm, -1, -1)]
+    {
+        let h = Line::new_with_style(
+            Point::new(corner_x, corner_y),
+            Point::new(corner_x + dx * arm_x, corner_y),
+            style,
+        );
+        let v = Line::new_with_style(
+            Point::new(corner_x, corner_y),
+            Point::new(corner_x, corner_y + dy * arm_y),
+            style,
+        );
+        // push() applies back-pressure by size; eight short lines are far inside the bound,
+        // but a dropped bracket would silently leave the focus unmarked, so do not ignore it.
+        ol.push(ClipObjectType::Line(h)).unwrap();
+        ol.push(ClipObjectType::Line(v)).unwrap();
+    }
+    gfx.draw_object_list(ol).unwrap();
+}
+
 impl ScrollableList {
     pub fn default() -> Self {
         let xns = xous_names::XousNames::new().unwrap();
@@ -422,25 +457,23 @@ impl ScrollableList {
         self.gfx.draw_rectangle(self.pane.borrow().clone()).unwrap();
 
         let mut items_shown = vec![];
+        let mut focus_box: Option<Rectangle> = None;
         for (col_index, column) in self.items.iter().skip(self.scroll_offset.0).enumerate() {
             let mut rows_shown = 0;
             for (row_index, item) in column.iter().skip(self.scroll_offset.1).enumerate() {
                 tv.clear_str();
                 tv.write_str(&item).unwrap();
                 // compute selection
-                if (self.select_index.0 >= self.scroll_offset.0)
+                //
+                // The focused row keeps the same white-on-black as every other row and is
+                // marked with corner brackets instead of being inverted. Inverting it to
+                // black-on-white made the focus read as a solid white slab, which is both
+                // harder to spot at a glance and the only black-on-white text on the panel.
+                let is_selected = (self.select_index.0 >= self.scroll_offset.0)
                     && (self.select_index.1 >= self.scroll_offset.1)
-                {
-                    if (col_index + self.scroll_offset.0, row_index + self.scroll_offset.1)
-                        == (self.select_index.0, self.select_index.1)
-                    {
-                        tv.invert = false;
-                    } else {
-                        tv.invert = true;
-                    }
-                } else {
-                    tv.invert = true;
-                }
+                    && (col_index + self.scroll_offset.0, row_index + self.scroll_offset.1)
+                        == (self.select_index.0, self.select_index.1);
+                tv.invert = true;
                 // compute bounding box
                 let tl =
                     Point::new((col_width * col_index) as isize, (self.height_hint * row_index) as isize);
@@ -458,6 +491,10 @@ impl ScrollableList {
                     TextAlignment::Center => TextBounds::CenteredTop(textbox),
                 };
 
+                if is_selected {
+                    focus_box = Some(textbox);
+                }
+
                 self.gfx.draw_textview(&mut tv).unwrap();
                 rows_shown += 1;
             }
@@ -465,6 +502,10 @@ impl ScrollableList {
                 break;
             }
             items_shown.push(rows_shown);
+        }
+
+        if let Some(b) = focus_box {
+            draw_corner_brackets(&self.gfx, b);
         }
 
         if self.with_scrollbars {

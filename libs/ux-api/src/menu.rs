@@ -98,7 +98,9 @@ impl<'a> Menu<'a> {
                 Point::new(crate::platform::WIDTH as isize, list.row_height() as isize),
             )),
         );
-        title_tv.draw_border = true;
+        // No rule under the title: the menu already reads as a list, and the border was
+        // the only horizontal line on the screen.
+        title_tv.draw_border = false;
         title_tv.invert = true;
         write!(title_tv, "{}", name).ok();
         Menu {
