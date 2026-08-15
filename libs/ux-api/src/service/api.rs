@@ -217,6 +217,12 @@ impl BulkRead {
 pub struct QrAcquisition {
     pub content: Option<String>,
     pub meta: Option<String>,
+    /// Which key ended the scan, when it ended by a key press rather than a decode.
+    ///
+    /// The application is blocked inside this call for its whole duration, so it cannot
+    /// observe the buttons itself; without this it cannot tell "user aborted" from "user
+    /// asked for something", and a capture button during camera preview is impossible.
+    pub abort_key: Option<char>,
 }
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]

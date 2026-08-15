@@ -423,7 +423,7 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
     #[cfg(feature = "autotest")]
     {
         log::info!("initiating auto test");
-        let acquisition = QrAcquisition { content: None, meta: None };
+        let acquisition = QrAcquisition { content: None, meta: None, abort_key: None };
         let mut buf = Buffer::into_buf(acquisition).unwrap();
         buf.lend_mut(cid, GfxOpcode::AcquireQr.to_u32().unwrap()).ok();
     }
@@ -631,7 +631,11 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
                         if !(k == '🔽' || k == '🔼') {
                             // any key press will abort QR acquisition by taking the qr_request.
                             if let Some(mut envelope) = qr_request.take() {
-                                let acquisition = QrAcquisition { content: None, meta: None };
+                                // Report which key ended the scan. The caller is blocked
+                                // inside this call and cannot watch the buttons itself, so
+                                // without this it cannot distinguish an abort from a request.
+                                let acquisition =
+                                    QrAcquisition { content: None, meta: None, abort_key: Some(k) };
                                 let mut response = unsafe {
                                     xous_ipc::Buffer::from_memory_message_mut(
                                         envelope.body.memory_message_mut().unwrap(),
@@ -782,7 +786,7 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
                                             );
                                         }
                                         let acquisition =
-                                            QrAcquisition { content: Some(content), meta: Some(metadata) };
+                                            QrAcquisition { content: Some(content), meta: Some(metadata), abort_key: None };
                                         let mut response = unsafe {
                                             xous_ipc::Buffer::from_memory_message_mut(
                                                 envelope.body.memory_message_mut().unwrap(),
