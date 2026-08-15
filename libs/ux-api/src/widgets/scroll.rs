@@ -301,11 +301,17 @@ impl ScrollableList {
     ///
     /// This is the intended primary pathway for interacting with the widget.
     pub fn move_selection(&mut self, dir: Direction) {
+        let rows = self.items[self.select_index.0].len();
         self.select_index = match dir {
-            Direction::Up => (self.select_index.0, self.select_index.1.saturating_sub(1)),
+            // Wrap at the ends. On a panel this short the list runs off the bottom, and
+            // stopping dead at row 0 makes the last entries feel unreachable.
+            Direction::Up => (
+                self.select_index.0,
+                if self.select_index.1 == 0 { rows.saturating_sub(1) } else { self.select_index.1 - 1 },
+            ),
             Direction::Down => (
                 self.select_index.0,
-                self.select_index.1.saturating_add(1).min(self.items[self.select_index.0].len() - 1),
+                if self.select_index.1 + 1 >= rows { 0 } else { self.select_index.1 + 1 },
             ),
             // column term is complicated because the new column maybe shorter than the previous column
             Direction::Left => (
@@ -491,11 +497,18 @@ impl ScrollableList {
                     TextAlignment::Center => TextBounds::CenteredTop(textbox),
                 };
 
-                if is_selected {
-                    focus_box = Some(textbox);
-                }
-
                 self.gfx.draw_textview(&mut tv).unwrap();
+                if is_selected {
+                    // Wrap the text, not the row: draw_textview reports the extent it laid
+                    // out, so the brackets track the label instead of spanning the column.
+                    focus_box = Some(match tv.bounds_computed {
+                        Some(b) => Rectangle::new(
+                            Point::new((b.tl().x - 1).max(textbox.tl().x), (b.tl().y - 1).max(textbox.tl().y)),
+                            Point::new((b.br().x + 1).min(textbox.br().x), (b.br().y + 1).min(textbox.br().y)),
+                        ),
+                        None => textbox,
+                    });
+                }
                 rows_shown += 1;
             }
             if textbox.br().x > self.pane.borrow().br().x {
