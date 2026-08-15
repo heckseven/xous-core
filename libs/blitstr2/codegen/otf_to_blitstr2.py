@@ -21,10 +21,25 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 CELL = 16  # blitstr2's fixed sprite cell
-FIRST, LAST = 0x20, 0x7E  # printable ASCII
+FIRST, LAST = 0x20, 0x7E  # printable ASCII, used only when no coverage file is given
 
 
-def render(path, size):
+def coverage_from(path):
+    """Read the CODEPOINTS list out of an existing generated font module.
+
+    Matching an existing font's coverage matters: dropping to bare ASCII silently loses the
+    accented Latin characters, so any user-entered text containing them would render blank
+    where it previously rendered fine. The badge's own UI strings are pure ASCII, but bookmark
+    URLs, usernames and passwords are not necessarily.
+    """
+    import re
+    src = open(path).read()
+    blk = src[src.index("pub const CODEPOINTS"):]
+    blk = blk[:blk.index("];")]
+    return sorted({int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]+),", blk)})
+
+
+def render(path, size, wanted=None):
     font = ImageFont.truetype(path, size)
     ascent, descent = font.getmetrics()
     height = ascent + descent
@@ -32,12 +47,17 @@ def render(path, size):
         raise SystemExit(f"glyph height {height} exceeds the {CELL}px blitstr2 cell")
     advance = round(font.getlength("M"))
 
-    glyphs, widths, codepoints = [], [], []
-    for cp in range(FIRST, LAST + 1):
+    if wanted is None:
+        wanted = list(range(FIRST, LAST + 1))
+
+    glyphs, widths, codepoints, missing = [], [], [], []
+    for cp in wanted:
         img = Image.new("1", (CELL, CELL), 0)
         # mode "1" with no antialiasing keeps pixels exact
         ImageDraw.Draw(img).text((0, ascent), chr(cp), font=font, fill=1, anchor="ls")
         px = img.load()
+        if not any(px[x, y] for x in range(CELL) for y in range(CELL)) and cp != 0x20:
+            missing.append(cp)   # font has no glyph here; emitted blank, reported below
 
         words = []
         for pair in range(CELL // 2):
@@ -53,7 +73,7 @@ def render(path, size):
         glyphs.append(words)
         widths.append(advance)
         codepoints.append(cp)
-    return codepoints, glyphs, widths, height, advance
+    return codepoints, glyphs, widths, height, advance, missing
 
 
 def emit(out, module, codepoints, glyphs, widths, height, src, size):
@@ -91,10 +111,19 @@ def main():
         raise SystemExit(__doc__)
     src, size, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     module = sys.argv[4] if len(sys.argv) > 4 else "Departure Mono"
-    cps, glyphs, widths, height, advance = render(src, size)
+    match = sys.argv[5] if len(sys.argv) > 5 else None
+    wanted = coverage_from(match) if match else None
+    cps, glyphs, widths, height, advance, missing = render(src, size, wanted)
     emit(out, module, cps, glyphs, widths, height, src, size)
     print(f"{out}: {len(cps)} glyphs, cell {advance}x{height}, "
           f"{len(cps) * 8 * 4 + len(cps) * 4 + len(cps)} bytes of tables")
+    if match:
+        print(f"  coverage matched against {match}")
+    if missing:
+        print(f"  WARNING: {len(missing)} requested codepoints have no glyph in this font "
+              f"and were emitted blank:")
+        print("    " + " ".join(f"U+{c:04X}" for c in missing[:24])
+              + (" ..." if len(missing) > 24 else ""))
 
 
 if __name__ == "__main__":
