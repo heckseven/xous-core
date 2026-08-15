@@ -9,7 +9,25 @@ pub enum GlyphStyle {
     Large = 5,
     ExtraLarge = 6,
     Tall = 7,
+    DepartureMono = 8,
 }
+
+
+// GlyphStyle is serialised across process boundaries: dc34-vault sends it to the graphics
+// server inside a TextView via draw_textview(). The discriminants are therefore a wire
+// contract, and inserting a variant rather than appending one silently reinterprets every
+// style already in flight. Nothing enforced that before these assertions.
+//
+// Append new variants at the end only, and add a line here.
+const _: () = assert!(GlyphStyle::Small as isize == 0);
+const _: () = assert!(GlyphStyle::Regular as isize == 1);
+const _: () = assert!(GlyphStyle::Bold as isize == 2);
+const _: () = assert!(GlyphStyle::Monospace as isize == 3);
+const _: () = assert!(GlyphStyle::Cjk as isize == 4);
+const _: () = assert!(GlyphStyle::Large as isize == 5);
+const _: () = assert!(GlyphStyle::ExtraLarge as isize == 6);
+const _: () = assert!(GlyphStyle::Tall as isize == 7);
+const _: () = assert!(GlyphStyle::DepartureMono as isize == 8);
 
 /// Convert number to style for use with register-based message passing sytems
 // [by bunnie for Xous]
@@ -23,6 +41,7 @@ impl From<usize> for GlyphStyle {
             4 => GlyphStyle::Cjk,
             5 => GlyphStyle::Large,
             6 => GlyphStyle::ExtraLarge,
+            8 => GlyphStyle::DepartureMono,
             7 => GlyphStyle::Tall,
             _ => GlyphStyle::Regular,
         }
@@ -42,6 +61,7 @@ impl From<GlyphStyle> for usize {
             GlyphStyle::Large => 5,
             GlyphStyle::ExtraLarge => 6,
             GlyphStyle::Tall => 7,
+            GlyphStyle::DepartureMono => 8,
         }
     }
 }
@@ -61,5 +81,6 @@ pub fn glyph_to_height_hint(g: GlyphStyle) -> usize {
         GlyphStyle::Large => 24,      // 2x of small
         GlyphStyle::ExtraLarge => 30, // 2x of regular
         GlyphStyle::Tall => 19,
+        GlyphStyle::DepartureMono => 14, // 7x14 cell, baseline 11
     }
 }

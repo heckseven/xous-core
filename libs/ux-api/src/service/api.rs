@@ -122,10 +122,59 @@ pub enum GfxOpcode {
     #[cfg(feature = "board-baosec")]
     DryRun,
 
+    /// Return the 128x128 1bpp framebuffer exactly as displayed, 2048 bytes.
+    /// The camera path already thresholds each frame and blits it to the panel
+    /// (see bao-video blit_to_display), so this hands back work already done
+    /// rather than re-processing the raw 256x240 sensor frame. The layout is
+    /// bit-identical to the badge's compiled-in [u32; 512] bitmaps, so callers
+    /// can store and re-render it through the existing bitmap path.
+    #[cfg(feature = "board-baosec")]
+    AcquireFrame,
+
     /// Gutter for invalid calls
     InvalidCall,
 
     Quit,
+}
+
+
+// GfxOpcode is a cross-process wire contract: dc34-vault sends these numbers to the
+// graphics server (bao-video). Unlike VaultOp, which src/vault_api.rs pins deliberately,
+// nothing enforced the numbering here.
+//
+// It is the more fragile of the two, for a reason that is easy to miss: the variants carry
+// *implicit* discriminants and ten of them are #[cfg]-gated, so the numbering is a function
+// of the enabled feature set rather than of declaration order alone. Building the app and
+// the graphics server with different features silently renumbers every opcode after the
+// first divergence. That is survivable today only because `cargo xtask baosec-lite` builds
+// both from one tree with one feature set.
+//
+// These assertions pin the numbering for the badge's feature combination. Append new
+// variants before the InvalidCall gutter and add a line here; never insert.
+#[cfg(all(feature = "board-baosec", not(feature = "ditherpunk")))]
+mod wire_contract {
+    use super::GfxOpcode;
+    // NOTE: `bao1x` is NOT a feature of this crate, so `#[cfg(not(feature = "bao1x"))]`
+    // above is always TRUE here and SuspendResume IS part of the enum - even though the
+    // badge is a bao1x board. Gating these assertions on a feature this crate does not
+    // define silently compiles them out, which is exactly how a first attempt at this
+    // block passed while asserting wrong values.
+    const _: () = assert!(GfxOpcode::Flush as isize == 0);
+    const _: () = assert!(GfxOpcode::DrawTextView as isize == 8);
+    const _: () = assert!(GfxOpcode::TestPattern as isize == 17);
+    const _: () = assert!(GfxOpcode::SuspendResume as isize == 18);
+    const _: () = assert!(GfxOpcode::DrawBootLogo as isize == 19);
+    const _: () = assert!(GfxOpcode::CamIrq as isize == 20);
+    const _: () = assert!(GfxOpcode::RenderQr as isize == 25);
+    const _: () = assert!(GfxOpcode::AcquireQr as isize == 26);
+    const _: () = assert!(GfxOpcode::KeyPress as isize == 27);
+    const _: () = assert!(GfxOpcode::BaosecBitmap as isize == 30);
+    const _: () = assert!(GfxOpcode::Brightness as isize == 32);
+    const _: () = assert!(GfxOpcode::FlipScreen as isize == 33);
+    const _: () = assert!(GfxOpcode::DryRun as isize == 34);
+    const _: () = assert!(GfxOpcode::AcquireFrame as isize == 35);
+    const _: () = assert!(GfxOpcode::InvalidCall as isize == 36);
+    const _: () = assert!(GfxOpcode::Quit as isize == 37);
 }
 
 #[derive(Debug, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone)]

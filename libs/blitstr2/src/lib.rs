@@ -59,6 +59,7 @@ pub fn glyph_height_hint(g: GlyphStyle) -> usize {
         GlyphStyle::Large => 24,      // 2x of small
         GlyphStyle::ExtraLarge => 30, // 2x of regular
         GlyphStyle::Tall => 19,
+        GlyphStyle::DepartureMono => 14,
     }
 }
 
