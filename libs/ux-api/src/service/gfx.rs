@@ -752,6 +752,16 @@ impl Gfx {
         Ok(response)
     }
 
+    /// Capture the panel framebuffer as displayed: 128x128 1bpp, 2048 bytes.
+    #[cfg(feature = "board-baosec")]
+    pub fn acquire_frame(&self) -> Result<FrameCapture, xous::Error> {
+        let capture = FrameCapture::default();
+        let mut buf = Buffer::into_buf(capture).unwrap();
+        buf.lend_mut(self.conn, GfxOpcode::AcquireFrame.to_u32().unwrap())?;
+        let response: FrameCapture = buf.to_original()?;
+        Ok(response)
+    }
+
     #[cfg(feature = "board-baosec")]
     pub fn set_power(&self, turn_on: bool) -> Result<(), xous::Error> {
         if turn_on {

@@ -177,6 +177,21 @@ mod wire_contract {
     const _: () = assert!(GfxOpcode::Quit as isize == 37);
 }
 
+/// A capture of the 128x128 1bpp panel framebuffer, as displayed.
+///
+/// The camera path already thresholds each frame and blits it to the panel, so this returns
+/// work already done rather than reprocessing the 256x240 sensor frame. The layout matches
+/// the badge's compiled-in `[u32; 512]` bitmaps exactly, so a capture can be stored and
+/// re-rendered through the existing bitmap path with no conversion.
+#[derive(Debug, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone)]
+pub struct FrameCapture {
+    pub ok: bool,
+    pub bits: [u32; 512],
+}
+impl Default for FrameCapture {
+    fn default() -> Self { FrameCapture { ok: false, bits: [0u32; 512] } }
+}
+
 #[derive(Debug, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone)]
 pub struct TokenClaim {
     pub token: Option<[u32; 4]>,

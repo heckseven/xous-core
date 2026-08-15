@@ -449,6 +449,32 @@ pub fn wrapped_main(main_thread_token: MainThreadToken) -> ! {
                 num_traits::FromPrimitive::from_usize(msg.body.id()).unwrap_or(GfxOpcode::InvalidCall);
             log::debug!("{:?}", opcode);
             match opcode {
+                #[cfg(all(not(feature = "hosted-baosec"), feature = "board-baosec"))]
+                GfxOpcode::AcquireFrame => {
+                    // The camera path has already thresholded this frame and blitted it to
+                    // the panel, so hand back the panel buffer rather than reprocessing the
+                    // 256x240 sensor frame. Layout matches the badge's [u32; 512] bitmaps.
+                    let mut buf = unsafe {
+                        xous_ipc::Buffer::from_memory_message_mut(
+                            msg.body.memory_message_mut().unwrap(),
+                        )
+                    };
+                    let mut capture = buf.to_original::<FrameCapture, _>().unwrap();
+                    let fb = display.buffer();
+                    if fb.len() == capture.bits.len() {
+                        capture.bits.copy_from_slice(fb);
+                        capture.ok = true;
+                    } else {
+                        log::warn!(
+                            "AcquireFrame: panel buffer is {} words, expected {}",
+                            fb.len(),
+                            capture.bits.len()
+                        );
+                        capture.ok = false;
+                    }
+                    buf.replace(capture).ok();
+                }
+
                 #[cfg(not(feature = "hosted-baosec"))]
                 GfxOpcode::AcquireQr => {
                     if qr_request.is_none() {
