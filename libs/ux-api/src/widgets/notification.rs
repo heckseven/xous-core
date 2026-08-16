@@ -101,7 +101,7 @@ impl Notification {
 
     fn draw_qrcode(&self, at_height: isize, _modal: &Modal) {
         self.gfx
-            .render_qr(&self.qrcode, self.qrwidth, Point { x: 0, y: at_height })
+            .render_qr(&self.qrcode, self.qrwidth, Point { x: 0, y: at_height }, 0)
             .expect("couldn't render QR");
     }
 }

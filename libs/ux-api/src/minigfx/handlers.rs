@@ -422,7 +422,14 @@ pub fn render_qr<T: FrameBuffer>(
         const QUIET_MODULES: isize = 1;
         let window_width = screen_clip.unwrap_or(screensize).width() as isize;
         let total_width = qr_render.width as isize + QUIET_MODULES * 2;
-        let module_width = (window_width / total_width).max(1) as isize;
+        // Scale into fit_px when the caller asked for it, but keep centring across the whole
+        // window so a bounded code still sits in the middle of the screen.
+        let fit = if qr_render.fit_px > 0 {
+            (qr_render.fit_px as isize).min(window_width)
+        } else {
+            window_width
+        };
+        let module_width = (fit / total_width).max(1) as isize;
         let left_edge = if module_width * total_width < window_width {
             (window_width - module_width * total_width) as isize / 2
         } else {

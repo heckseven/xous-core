@@ -230,6 +230,11 @@ pub struct QrRender {
     pub width: usize,
     pub top_left: crate::minigfx::Point,
     pub modules: Vec<bool>,
+    /// Pixels to scale the code into. 0 means "the whole window", which is what it always did.
+    /// A caller that draws anything else on the screen needs this: the code is sized from the
+    /// window width and drawn square, so on a square panel it otherwise fills the display and
+    /// whatever is drawn afterwards lands on top of the modules.
+    pub fit_px: usize,
 }
 
 // this structure is used to register a keyboard listener.

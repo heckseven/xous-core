@@ -735,8 +735,10 @@ impl Gfx {
         qr_stream: &Vec<bool>,
         qr_width: usize,
         top_left: Point,
+        fit_px: usize,
     ) -> Result<(), xous::Error> {
-        let qr_render = QrRender { width: qr_width, top_left, modules: qr_stream.to_owned() };
+        let qr_render =
+            QrRender { width: qr_width, top_left, modules: qr_stream.to_owned(), fit_px };
         let mut buf = Buffer::into_buf(qr_render).unwrap();
         buf.lend_mut(self.conn, GfxOpcode::RenderQr.to_u32().unwrap())?;
         // do nothing with the response - function just blocks until the QR code is done rendering
