@@ -337,6 +337,20 @@ pub(crate) fn composite_handler(_irq_no: usize, arg: *mut usize) {
                         )
                         .ok();
                     }
+                    // Retry anything a previous attempt could not send. Without this a report
+                    // held back on WouldBlock would wait for the next keystroke's interrupt,
+                    // and the pending key-down would then merge with the new key-up into a
+                    // single report that registers as no keypress at all.
+                    if !usb.kbd_tx_queue.borrow().is_empty() {
+                        usb.kbd_tx_queue.borrow_mut().make_contiguous();
+                        let pending = usb.kbd_tx_queue.borrow().as_slices().0.to_vec();
+                        match class.device::<NKROBootKeyboard<_>, _>().write_report(pending) {
+                            Ok(()) | Err(UsbHidError::Duplicate) => {
+                                usb.kbd_tx_queue.borrow_mut().clear();
+                            }
+                            Err(_) => {}
+                        }
+                    }
                     match class.device::<NKROBootKeyboard<_>, _>().read_report() {
                         Ok(l) => {
                             usb.led_state = l;
@@ -415,8 +429,17 @@ pub(crate) fn composite_handler(_irq_no: usize, arg: *mut usize) {
                 let keyboard = composite.device::<NKROBootKeyboard<'_, _>, _>();
                 usb.kbd_tx_queue.borrow_mut().make_contiguous();
                 let kbd_events = usb.kbd_tx_queue.borrow().as_slices().0.to_vec();
-                keyboard.write_report(kbd_events).ok();
-                usb.kbd_tx_queue.borrow_mut().clear();
+                // Clear only once the report has been accepted. Discarding one the endpoint
+                // was not ready for loses the keystroke outright, and losing a key-UP leaves
+                // the host believing the key is still held - which is where missing letters
+                // and runs of one repeated letter both came from. Duplicate means the host
+                // already has this exact report, so there is nothing left to send.
+                match keyboard.write_report(kbd_events) {
+                    Ok(()) | Err(UsbHidError::Duplicate) => {
+                        usb.kbd_tx_queue.borrow_mut().clear();
+                    }
+                    Err(_) => {} // left queued; the poll loop below retries it
+                }
                 keyboard.tick().ok();
             }
             None => (),
