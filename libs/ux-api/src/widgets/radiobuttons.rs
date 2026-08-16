@@ -45,8 +45,26 @@ impl ActionApi for RadioButtons {
     fn key_action(&mut self, k: char) -> Option<ValidatorErr> {
         log::trace!("key_action: {}", k);
         match k {
-            '←' | '→' => {
-                // ignore these navigation keys, we have only one column
+            '→' => {
+                // ignore: we have only one column
+            }
+            '←' => {
+                // Back out without answering. There is always a way to close this modal by
+                // picking something, but no way to decline, and a question you cannot decline
+                // is one you have to answer to get on with anything else. An empty payload is
+                // the signal: no item is ever named "", and every caller already treats a
+                // non-Ok result as "the user did not choose, abandon the operation".
+                self.action_payload = RadioButtonPayload::new("");
+
+                self.items.gfx.release_modal().unwrap();
+                xous::yield_slice();
+
+                let buf = xous_ipc::Buffer::into_buf(self.action_payload.clone())
+                    .expect("couldn't convert message to payload");
+                buf.send(self.action_conn, self.action_opcode)
+                    .map(|_| ())
+                    .expect("couldn't send action message");
+                return None;
             }
             '↑' | '↓' => {
                 self.items.key_action(k);

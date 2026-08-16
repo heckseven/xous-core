@@ -61,8 +61,25 @@ impl ActionApi for CheckBoxes {
     fn key_action(&mut self, k: char) -> Option<ValidatorErr> {
         log::trace!("key_action: {}", k);
         match k {
-            '←' | '→' => {
-                // ignore these navigation keys, we have only one column
+            '→' => {
+                // ignore: we have only one column
+            }
+            '←' => {
+                // Back out, discarding the ticks made so far. Closing with an empty payload
+                // is what every caller already reads as "change nothing" - the password
+                // generator explicitly reverts to its previous config on an empty set - so a
+                // cancel needs no new plumbing, only a way to ask for one.
+                self.action_payload = CheckBoxPayload::new();
+
+                self.items.gfx.release_modal().unwrap();
+                xous::yield_slice();
+
+                let buf = xous_ipc::Buffer::into_buf(self.action_payload.clone())
+                    .expect("couldn't convert message to payload");
+                buf.send(self.action_conn, self.action_opcode)
+                    .map(|_| ())
+                    .expect("couldn't send action message");
+                return None;
             }
             '↑' | '↓' => {
                 self.items.key_action(k);

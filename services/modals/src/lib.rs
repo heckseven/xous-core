@@ -669,6 +669,10 @@ impl Modals {
             .or(Err(xous::Error::InternalError))?;
         let itemname = buf.to_original::<ItemName, _>().unwrap();
         self.unlock();
+        if itemname.as_str().is_empty() {
+            // the user pressed back rather than choosing; see RadioButtons::key_action
+            return Err(xous::Error::UnknownError);
+        }
         Ok(String::from(itemname.as_str()))
     }
 
