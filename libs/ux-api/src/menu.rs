@@ -16,6 +16,9 @@ pub(crate) enum MenuMgrOp {
     InsertItem(usize),
     DeleteItem,
     SetIndex(usize),
+    /// Retitle the menu. The new title travels in `item.name`, because MenuManagement
+    /// already carries a MenuItem and adding a second payload type is not worth it.
+    SetTitle,
     Quit,
     Redraw,
     KeyPress(char),
@@ -117,6 +120,14 @@ impl<'a> Menu<'a> {
     }
 
     pub fn set_index(&mut self, index: usize) { self.list.set_selected(0, index).unwrap() }
+
+    /// Retitle the menu, so one manager can serve several lists rather than needing a thread
+    /// and a server each.
+    pub fn set_title(&mut self, title: &str) {
+        self.name = String::from(title);
+        self.title_tv.clear_str();
+        write!(self.title_tv, "{}", title).ok();
+    }
 
     /// this function spawns a client-side thread to forward redraw and key event
     /// messages on to a local server. The goal is to keep the local server's SID
@@ -314,6 +325,14 @@ impl MenuMatic {
         if ret.op == MenuMgrOp::Ok { true } else { false }
     }
 
+    pub fn set_title(&self, title: &str) {
+        let mut item = MenuItem::default();
+        item.name = String::from(title);
+        let op = MenuManagement { item, op: MenuMgrOp::SetTitle };
+        let mut buf = Buffer::into_buf(op).expect("couldn't convert to memory message");
+        buf.lend_mut(self.cid, 0).expect("couldn't send SetTitle");
+    }
+
     pub fn set_index(&self, index: usize) {
         let op = MenuManagement { item: MenuItem::default(), op: MenuMgrOp::SetIndex(index) };
         let mut buf = xous_ipc::Buffer::into_buf(op).expect("couldn't transform to memory");
@@ -428,6 +447,11 @@ pub fn menu_matic(
                             } else {
                                 mgmt.op = MenuMgrOp::Ok;
                             }
+                            buffer.replace(mgmt).unwrap();
+                        }
+                        MenuMgrOp::SetTitle => {
+                            menu.lock().unwrap().set_title(mgmt.item.name.as_str());
+                            mgmt.op = MenuMgrOp::Ok;
                             buffer.replace(mgmt).unwrap();
                         }
                         MenuMgrOp::SetIndex(index) => {
