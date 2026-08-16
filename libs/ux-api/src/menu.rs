@@ -195,14 +195,9 @@ impl<'a> Menu<'a> {
         self.gfx.clear().unwrap();
 
         // issue new drawlist
+        // No rule under the title. It was a 3px white line - the heaviest thing on the panel,
+        // and the only horizontal rule anywhere in the UI. The title already reads as a title.
         self.gfx.draw_textview(&mut self.title_tv).ok();
-        self.gfx
-            .draw_line(Line::new_with_style(
-                Point::new(0, self.list.row_height() as isize + 1),
-                Point::new(crate::platform::WIDTH as isize, self.list.row_height() as isize + 1),
-                DrawStyle::new(PixelColor::Light, PixelColor::Light, 3),
-            ))
-            .ok();
         let title_height = self
             .title_tv
             .bounds_computed
@@ -248,7 +243,10 @@ impl<'a> Menu<'a> {
                             }
                         }
                     }
-                    self.list.set_selected(0, 0).ok(); // reset selection
+                    // The cursor deliberately stays where it is. Coming back from the screen
+                    // an item opened should land on that item, not at the top of the list. The
+                    // parent decides when position is forgotten - for S-CAM, on returning to
+                    // the standby screen.
                     if !mi.close_on_select {
                         self.redraw();
                     } else {
@@ -262,10 +260,9 @@ impl<'a> Menu<'a> {
                     break; // drop any characters that happened to trail the select key, it's probably a fat-finger error.
                 }
                 '←' => {
-                    // Left is back. Close without running an action, and reset the cursor so
-                    // reopening the menu starts at the top rather than wherever it was left.
+                    // Left is back. Close without running an action, keeping the cursor: the
+                    // parent decides when position is forgotten.
                     log::debug!("menu: back");
-                    self.list.set_selected(0, 0).ok();
                     xous::send_message(
                         self.parent_conn,
                         xous::Message::new_scalar(self.parent_redraw_op, 0, 0, 0, 0),
