@@ -417,8 +417,12 @@ fn keyboard_service() {
                 unimplemented!()
             }
             Some(KeyboardOpcode::GetKeyMap) => msg_blocking_scalar_unpack!(msg, _, _, _, _, {
-                log::warn!("Defaulting to DVORAK map");
-                xous::return_scalar(msg.sender, KeyMap::Dvorak.into()).expect("can't retrieve keymap");
+                // Qwerty, not Dvorak. This answer picks which table the USB stack uses to turn
+                // characters into HID keycodes, so returning Dvorak made the badge type as if
+                // the host had a Dvorak keyboard: on a US host, '/' arrives as '[', '=' as ']'
+                // and most letters as the wrong letter. Everything the badge types went out
+                // that way, passwords included.
+                xous::return_scalar(msg.sender, KeyMap::Qwerty.into()).expect("can't retrieve keymap");
             }),
             #[cfg(feature = "board-baosec")]
             Some(KeyboardOpcode::SetRepeat) => msg_scalar_unpack!(msg, rate, delay, _, _, {
