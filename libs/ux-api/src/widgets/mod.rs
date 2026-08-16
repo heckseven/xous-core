@@ -19,3 +19,5 @@ pub mod checkboxes;
 pub use checkboxes::*;
 pub mod scroll;
 pub use scroll::*;
+pub mod buttonbar;
+pub use buttonbar::*;

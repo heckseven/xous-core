@@ -14,7 +14,11 @@ impl RadioButtons {
         sl.set_margin(Point::new(12, 0));
         let br = sl.pane().br();
         let row_height = sl.row_height();
-        sl.pane_size(Rectangle::new(Point::new(0, row_height as isize + 2), br));
+        // stop the list short of the button bar, or the last row draws under the labels
+        sl.pane_size(Rectangle::new(
+            Point::new(0, row_height as isize + 2),
+            Point::new(br.x, br.y - crate::widgets::LABEL_BAR_H),
+        ));
         RadioButtons { items: sl, action_conn, action_opcode, action_payload: RadioButtonPayload::new("") }
     }
 
@@ -38,7 +42,16 @@ impl ActionApi for RadioButtons {
         (self.items.len() * self.items.row_height()) as isize
     }
 
-    fn redraw(&self, at_height: isize, _modal: &Modal) { self.items.draw(at_height); }
+    fn redraw(&self, at_height: isize, modal: &Modal) {
+        self.items.draw(at_height);
+        // Every other screen says what the three buttons do; a modal used to be the one
+        // place they were guesswork - including the LEFT button, which until recently did
+        // nothing here at all.
+        let screen = Point::new(modal.canvas_width, crate::minigfx::op::HEIGHT);
+        crate::widgets::button_labels(
+            &self.items.gfx, screen, modal.style, Some("back"), None, Some("select"),
+        );
+    }
 
     fn set_action_opcode(&mut self, op: u32) { self.action_opcode = op }
 

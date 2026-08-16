@@ -19,7 +19,11 @@ impl CheckBoxes {
         sl.set_margin(Point::new(2, 0));
         let br = sl.pane().br();
         let row_height = sl.row_height();
-        sl.pane_size(Rectangle::new(Point::new(0, row_height as isize + 2), br));
+        // stop the list short of the button bar, or the last row draws under the labels
+        sl.pane_size(Rectangle::new(
+            Point::new(0, row_height as isize + 2),
+            Point::new(br.x, br.y - crate::widgets::LABEL_BAR_H),
+        ));
         sl.add_item(0, t!("radio.select_and_close", locales::LANG));
         CheckBoxes { items: sl, action_conn, action_opcode, action_payload: CheckBoxPayload::new() }
     }
@@ -54,7 +58,13 @@ impl ActionApi for CheckBoxes {
         ((self.items.len() + 1) * self.items.row_height()) as isize
     }
 
-    fn redraw(&self, at_height: isize, _modal: &Modal) { self.items.draw(at_height); }
+    fn redraw(&self, at_height: isize, modal: &Modal) {
+        self.items.draw(at_height);
+        let screen = Point::new(modal.canvas_width, crate::minigfx::op::HEIGHT);
+        crate::widgets::button_labels(
+            &self.items.gfx, screen, modal.style, Some("back"), None, Some("tick"),
+        );
+    }
 
     fn set_action_opcode(&mut self, op: u32) { self.action_opcode = op }
 
