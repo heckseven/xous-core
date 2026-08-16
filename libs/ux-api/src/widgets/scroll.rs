@@ -94,8 +94,9 @@ impl Clone for ScrollableList {
 pub fn draw_corner_brackets(gfx: &Gfx, b: Rectangle) {
     let style = DrawStyle::new(PixelColor::Light, PixelColor::Light, 1);
     let (l, t, r, btm) = (b.tl().x, b.tl().y, b.br().x - 1, b.br().y - 1);
-    let arm_x = ((r - l) / 4).clamp(2, 6);
-    let arm_y = ((btm - t) / 4).clamp(2, 6);
+    // arms one pixel shorter than they were; at 6px they read as a full outline
+    let arm_x = ((r - l) / 4).clamp(2, 5);
+    let arm_y = ((btm - t) / 4).clamp(2, 5);
 
     let mut ol = ObjectList::new();
     for (corner_x, corner_y, dx, dy) in
@@ -502,8 +503,10 @@ impl ScrollableList {
                     // Wrap the text, not the row: draw_textview reports the extent it laid
                     // out, so the brackets track the label instead of spanning the column.
                     focus_box = Some(match tv.bounds_computed {
+                        // air on the right and below only; padding all four sides made the box
+                        // a pixel too wide and tall and sat it a pixel high of its text
                         Some(b) => Rectangle::new(
-                            Point::new((b.tl().x - 1).max(textbox.tl().x), (b.tl().y - 1).max(textbox.tl().y)),
+                            Point::new(b.tl().x.max(textbox.tl().x), b.tl().y.max(textbox.tl().y)),
                             Point::new((b.br().x + 1).min(textbox.br().x), (b.br().y + 1).min(textbox.br().y)),
                         ),
                         None => textbox,
