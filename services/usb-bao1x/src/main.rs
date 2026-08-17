@@ -57,6 +57,13 @@ pub(crate) fn main_hw() -> ! {
     use bao1x_hal::axp2101::VbusIrq;
     use bao1x_hal::usb::driver::{CorigineUsb, CorigineWrapper};
 
+    /// Floor for the gap between keyboard reports, in milliseconds.
+    ///
+    /// The IN endpoint is declared with bInterval 10ms, so the host collects at most one
+    /// report every 10ms and a character costs two of them. Going faster does not type
+    /// faster, it just discards reports the host never came to fetch.
+    const MIN_REPORT_MS: usize = 20;
+
     /// Wait for the pending keyboard report to be accepted by the endpoint.
     ///
     /// The transmit queue doubles as "the keys held right now": whatever is in it when a report
@@ -553,6 +560,17 @@ pub(crate) fn main_hw() -> ! {
                 // check keymap on every call because we may need to toggle this for e.g. plugging
                 // into a new host with a different map
                 let native_map = native_kbd.get_keymap().unwrap();
+                // DIAGNOSTIC: what was actually asked for, and what leaves. Three-way compare
+                // against what the host receives - the transport reported every report
+                // accepted while the output was still wrong, so the fault is upstream of it
+                // or in the mapping, and inference from the output has been wrong twice.
+                log::info!(
+                    "TYPE: request {} chars, {} bytes, map {:?}: {:?}",
+                    usb_send.s.chars().count(),
+                    usb_send.s.len(),
+                    native_map,
+                    usb_send.s.as_str()
+                );
                 for ch in usb_send.s.as_str().chars() {
                     // ASSUME: user's keyboard type matches the preference on their Precursor device.
                     let codes = match native_map {
@@ -575,11 +593,20 @@ pub(crate) fn main_hw() -> ! {
                         cu.kbd_tx_queue.borrow_mut().clear();
                         continue;
                     }
+                    log::info!("TYPE: '{}' -> {:?}", ch, codes);
                     for code in codes {
                         cu.kbd_tx_queue.borrow_mut().push_back(code);
                     }
                     // key down
                     cu.sw_irq(UsbIrqReq::KbdTx);
+                    // Pace to the endpoint, not to the queue. The IN endpoint is declared
+                    // with bInterval 10ms, so the host collects at most one report every
+                    // 10ms and a character costs two - a down and an up. Below about 20ms
+                    // per character the host cannot keep up whatever the queue reports, and
+                    // right now it reports nothing useful: the driver's overflow check is
+                    // disabled, so its write never refuses and there is no back-pressure to
+                    // wait on. Until that is fixed, the clock is the only real limit.
+                    tt.sleep_ms(autotype_delay_ms.max(MIN_REPORT_MS)).ok();
                     if !drain(&cu, &tt, autotype_delay_ms) {
                         log::warn!("key down for '{}' was not accepted", ch);
                         cu.kbd_tx_queue.borrow_mut().clear();
@@ -591,6 +618,7 @@ pub(crate) fn main_hw() -> ! {
                         cu.kbd_tx_queue.borrow_mut().push_back(Keyboard::NoEventIndicated);
                     }
                     cu.sw_irq(UsbIrqReq::KbdTx);
+                    tt.sleep_ms(autotype_delay_ms.max(MIN_REPORT_MS)).ok();
                     if !drain(&cu, &tt, autotype_delay_ms) {
                         // A key-up that never lands leaves the host holding the key, which is
                         // where runs of one repeated letter came from.

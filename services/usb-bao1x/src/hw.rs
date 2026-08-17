@@ -69,6 +69,14 @@ impl<'a> Bao1xUsb<'a> {
         usb_alloc: &'a UsbBusAllocator<CorigineWrapper>,
         serial_number: &'a String,
     ) -> Self {
+        // NOTE: this default asks for `10.millis()` on the IN endpoint, and usb-device
+        // writes that number into the descriptor raw. At high speed - which this device
+        // enumerates at - bInterval is an exponent, not milliseconds: the host polls every
+        // 2^(10-1) microframes, i.e. 64ms. A character costs two reports, so the host can
+        // only collect about eight characters a second and anything faster is overwritten
+        // before it is fetched. Correcting it means rebuilding this config, which needs
+        // InterfaceProtocol - private in xous-usb-hid - so it is paced from the caller for
+        // now instead. See TYPE_DELAY_MS in dc34-vault's actions.rs.
         let class = UsbHidClassBuilder::new()
             .add_device(NKROBootKeyboardConfig::default())
             .add_device(RawFidoConfig::default())
