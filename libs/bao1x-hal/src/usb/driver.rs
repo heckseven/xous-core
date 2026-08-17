@@ -2613,8 +2613,10 @@ impl UsbBus for CorigineWrapper {
             // this the app buffer is overwritten while the controller still has the earlier
             // report queued against it. Bulk is exempt - see `in_outstanding`.
             let guard_pei = CorigineUsb::pei(ep_addr.index() as u8, CRG_IN);
-            if matches!(self.ep_meta[guard_pei - 2], Some((EpType::IntrInbound, _)))
-                && self.core().in_outstanding[guard_pei]
+            if matches!(
+                self.ep_meta[guard_pei - 2],
+                Some((EpType::IntrInbound, _)) | Some((EpType::BulkInbound, _))
+            ) && self.core().in_outstanding[guard_pei]
             {
                 // `disable_interrupts()` was called above, so restore them before returning.
                 self.enable_interrupts();
@@ -2641,6 +2643,7 @@ impl UsbBus for CorigineWrapper {
             if let Some((hw_ep_type, _max_packet_size)) = self.ep_meta[pei - 2] {
                 match hw_ep_type {
                     EpType::BulkInbound => {
+                        self.core().in_outstanding[pei] = true;
                         self.core().bulk_xfer(ep_addr.index() as u8, CRG_IN, addr, buf.len(), 0, 0);
                     }
                     EpType::IntrInbound => {
