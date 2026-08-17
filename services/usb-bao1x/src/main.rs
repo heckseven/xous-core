@@ -65,12 +65,14 @@ pub(crate) fn main_hw() -> ! {
     /// that asking to type quickly also meant giving up quickly.
     const DRAIN_BUDGET_MS: usize = 100;
 
-    /// Floor for the gap between keyboard reports, in milliseconds.
+    /// Historical floor for the gap between keyboard reports.
     ///
-    /// The IN endpoint is declared with bInterval 10ms, so the host collects at most one
-    /// report every 10ms and a character costs two of them. Going faster does not type
-    /// faster, it just discards reports the host never came to fetch.
-    const MIN_REPORT_MS: usize = 20;
+    /// Kept at zero deliberately. This existed because nothing stopped a report being
+    /// overwritten before the host fetched it, so the only protection was leaving enough
+    /// time - which meant typing had to be slow to be correct. The driver now refuses a
+    /// write while an interrupt-IN transfer is still in flight, so the hardware sets the
+    /// pace and a delay on top of it only makes typing slower than it needs to be.
+    const MIN_REPORT_MS: usize = 0;
 
     /// Wait for the pending keyboard report to be accepted by the endpoint.
     ///
