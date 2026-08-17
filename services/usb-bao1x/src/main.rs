@@ -57,6 +57,14 @@ pub(crate) fn main_hw() -> ! {
     use bao1x_hal::axp2101::VbusIrq;
     use bao1x_hal::usb::driver::{CorigineUsb, CorigineWrapper};
 
+    /// How long to wait for a report to be accepted before giving up on a character.
+    ///
+    /// Separate from the inter-character delay on purpose. With back-pressure in the driver
+    /// a write is refused until the controller has taken the previous report, so this is the
+    /// time the host is allowed to come and collect it - tying it to the typing speed meant
+    /// that asking to type quickly also meant giving up quickly.
+    const DRAIN_BUDGET_MS: usize = 100;
+
     /// Floor for the gap between keyboard reports, in milliseconds.
     ///
     /// The IN endpoint is declared with bInterval 10ms, so the host collects at most one
@@ -588,7 +596,7 @@ pub(crate) fn main_hw() -> ! {
                     //
                     // So: never let two keystrokes be in flight. Wait for the queue to drain
                     // before adding to it.
-                    if !drain(&cu, &tt, autotype_delay_ms) {
+                    if !drain(&cu, &tt, DRAIN_BUDGET_MS) {
                         log::warn!("dropping '{}': previous report never left", ch);
                         cu.kbd_tx_queue.borrow_mut().clear();
                         continue;
@@ -607,7 +615,7 @@ pub(crate) fn main_hw() -> ! {
                     // disabled, so its write never refuses and there is no back-pressure to
                     // wait on. Until that is fixed, the clock is the only real limit.
                     tt.sleep_ms(autotype_delay_ms.max(MIN_REPORT_MS)).ok();
-                    if !drain(&cu, &tt, autotype_delay_ms) {
+                    if !drain(&cu, &tt, DRAIN_BUDGET_MS) {
                         log::warn!("key down for '{}' was not accepted", ch);
                         cu.kbd_tx_queue.borrow_mut().clear();
                         continue;
@@ -619,7 +627,7 @@ pub(crate) fn main_hw() -> ! {
                     }
                     cu.sw_irq(UsbIrqReq::KbdTx);
                     tt.sleep_ms(autotype_delay_ms.max(MIN_REPORT_MS)).ok();
-                    if !drain(&cu, &tt, autotype_delay_ms) {
+                    if !drain(&cu, &tt, DRAIN_BUDGET_MS) {
                         // A key-up that never lands leaves the host holding the key, which is
                         // where runs of one repeated letter came from.
                         log::warn!("key up for '{}' was not accepted", ch);

@@ -908,6 +908,21 @@ pub struct CorigineUsb {
     // data pointer of the current TRB to the application layer. Tuple is (addr, len).
     // we form the unsafe slice later depending on if the application needs mutability or not :-/
     pub app_ptr: [Option<AppPtr>; CRG_EP_NUM],
+    /// True while an interrupt-IN transfer is queued and not yet reported complete.
+    ///
+    /// The app buffer for an endpoint is a rotating set of slots - 15 of them for a 32-byte
+    /// HID report - and nothing tracked which of those the controller had actually sent:
+    /// `retire_app_buf_ptr` has no callers, so the dequeue index never moves, and the
+    /// overflow check that would have returned WouldBlock is disabled with a literal
+    /// `false`. A writer could therefore lap the reader and overwrite a report while the
+    /// controller was still waiting to transmit it, which is why typed text arrived as
+    /// rotated fragments repeated every fifteen reports.
+    ///
+    /// Rather than rework the ring, this refuses a second interrupt-IN transfer until the
+    /// first has completed. Bulk endpoints are deliberately left alone: CDC's packet size
+    /// equals the buffer length, so its index pins at zero and it never walks the ring - it
+    /// is not affected by the bug and does not need the new flow control.
+    pub in_outstanding: [bool; CRG_EP_NUM * 2 + 2],
 
     pub state: UsbDeviceState,
     pub cur_interface_num: u8,
@@ -979,6 +994,7 @@ impl CorigineUsb {
             remaining_wr: None,
             event_inner: None,
             app_ptr: [None; CRG_EP_NUM],
+            in_outstanding: [false; CRG_EP_NUM * 2 + 2],
         }
     }
 
@@ -2593,6 +2609,17 @@ impl UsbBus for CorigineWrapper {
                 &buf[..8.min(buf.len())]
             );
             self.disable_interrupts();
+            // Hold off a second interrupt-IN transfer until the first has completed. Without
+            // this the app buffer is overwritten while the controller still has the earlier
+            // report queued against it. Bulk is exempt - see `in_outstanding`.
+            let guard_pei = CorigineUsb::pei(ep_addr.index() as u8, CRG_IN);
+            if matches!(self.ep_meta[guard_pei - 2], Some((EpType::IntrInbound, _)))
+                && self.core().in_outstanding[guard_pei]
+            {
+                // `disable_interrupts()` was called above, so restore them before returning.
+                self.enable_interrupts();
+                return Err(UsbError::WouldBlock);
+            }
             let addr = match self.core().get_app_buf_ptr(ep_addr.index() as u8, CRG_IN) {
                 Some(addr) => addr,
                 None => {
@@ -2617,6 +2644,7 @@ impl UsbBus for CorigineWrapper {
                         self.core().bulk_xfer(ep_addr.index() as u8, CRG_IN, addr, buf.len(), 0, 0);
                     }
                     EpType::IntrInbound => {
+                        self.core().in_outstanding[pei] = true;
                         self.core().ep_xfer(
                             ep_addr.index() as u8,
                             CRG_IN,
@@ -2985,7 +3013,8 @@ pub fn handle_event_inner(this: &mut CorigineUsb, event_trb: &mut EventTrbS) -> 
                         // out
                         ret = CrgEvent::Data(ep_onehot, 0, 0)
                     } else {
-                        // in
+                        // in - the controller has taken this one, so the next may be queued
+                        this.in_outstanding[pei as usize] = false;
                         ret = CrgEvent::Data(0, ep_onehot, 0)
                     }
                 } else if comp_code == CompletionCode::MissedServiceError {
