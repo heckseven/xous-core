@@ -867,12 +867,41 @@ pub(crate) fn main_hw() -> ! {
                 let buffer = unsafe { Buffer::from_memory_message(msg.body.memory_message().unwrap()) };
                 let data = buffer.to_original::<UsbSerialBinary, _>().unwrap();
 
-                // This is a best-effort, non-blocking path. Stop at the first short
-                // write or error because only a contiguous prefix can be accepted.
-                for chunk in data.d.chunks(crate::hw::SERIAL_MAX_PACKET_SIZE) {
-                    match cu.serial_write_irq_safe(chunk) {
-                        Ok(sent) if sent == chunk.len() => {}
-                        Ok(_) | Err(_) => break,
+                // Retry a refused write instead of abandoning the rest of the transfer.
+                //
+                // This used to break at the first short write, which was harmless only
+                // because the driver could not refuse one: its back-pressure was disabled, so
+                // every write "succeeded" and the endpoint quietly re-sent whatever buffer it
+                // still held - that is where the duplicated packets in an export came from.
+                // With back-pressure restored the refusals are real, and breaking on them
+                // dropped most of the file instead.
+                //
+                // A refusal means the controller has not finished with the previous packet, so
+                // the answer is to wait for it rather than to give up. Bounded, because a host
+                // that has stopped reading must not wedge this server.
+                const STALL_LIMIT: usize = 200; // ~200ms per packet, then give up on the rest
+                'chunks: for chunk in data.d.chunks(crate::hw::SERIAL_MAX_PACKET_SIZE) {
+                    let mut off = 0;
+                    let mut stalled = 0;
+                    while off < chunk.len() {
+                        match cu.serial_write_irq_safe(&chunk[off..]) {
+                            Ok(n) if n > 0 => {
+                                off += n;
+                                stalled = 0;
+                            }
+                            _ => {
+                                if stalled >= STALL_LIMIT {
+                                    log::warn!(
+                                        "serial write stalled with {} bytes of this packet \
+                                         unsent; abandoning the rest",
+                                        chunk.len() - off
+                                    );
+                                    break 'chunks;
+                                }
+                                stalled += 1;
+                                tt.sleep_ms(1).ok();
+                            }
+                        }
                     }
                 }
             }
