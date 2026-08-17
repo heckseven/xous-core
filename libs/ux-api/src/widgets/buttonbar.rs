@@ -15,6 +15,14 @@ use crate::service::gfx::Gfx;
 /// Height of the bar, in pixels. Matches the 14px Departure Mono cell.
 pub const LABEL_BAR_H: isize = 14;
 
+/// Slack around each label, in pixels.
+///
+/// A box sized to exactly `chars * cell` still overran: the server insets by its own margins
+/// on top of ours, so the text spilled past a box that was, on paper, precisely the right
+/// size - and spilling means an ellipsis. Rounding the cell up was not enough on its own
+/// because the error is a fixed inset, not a per-character one.
+const PAD: isize = 4;
+
 /// Width of one character cell, measured once from the graphics server and cached.
 ///
 /// The font's tables say every glyph is 7px, so 128px "obviously" holds 18 characters. The
@@ -81,7 +89,9 @@ pub fn button_labels(
     right: Option<&str>,
 ) {
     let cell = cell_width(gfx, style);
-    let capacity = screen.x / cell;
+    // the slack has to come out of the budget too, or the labels stop being truncated and
+    // start overlapping instead, which is worse
+    let capacity = ((screen.x - PAD * 3) / cell).max(1);
 
     // one blank cell between neighbours so the labels do not read as one word
     let gaps = [left, middle, right].iter().filter(|l| l.is_some()).count() as isize - 1;
@@ -121,13 +131,14 @@ pub fn button_labels(
 
     for (slot, text) in texts.iter().enumerate() {
         let Some(text) = text else { continue };
-        let w = widths[slot];
+        let w = widths[slot] + PAD;
         // LEFT pinned left, RIGHT pinned right, MIDDLE centred between them
         let x0 = match slot {
             0 => 0,
             2 => screen.x - w,
             _ => (screen.x - w) / 2,
-        };
+        }
+        .max(0);
         let mut tv = TextView::new(
             Gid::dummy(),
             TextBounds::BoundingBox(Rectangle::new(

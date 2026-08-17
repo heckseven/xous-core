@@ -49,7 +49,7 @@ impl ActionApi for RadioButtons {
         // nothing here at all.
         let screen = Point::new(modal.canvas_width, crate::minigfx::op::HEIGHT);
         crate::widgets::button_labels(
-            &self.items.gfx, screen, modal.style, Some("back"), None, Some("select"),
+            &self.items.gfx, screen, modal.style, Some("back"), None, Some("pick"),
         );
     }
 
