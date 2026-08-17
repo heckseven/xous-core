@@ -31,6 +31,7 @@ enum SerialListenMode {
     ConsoleListener,
 }
 
+
 fn main() -> ! {
     #[cfg(target_os = "xous")]
     main_hw();
@@ -55,6 +56,28 @@ pub(crate) fn main_hw() -> ! {
     #[cfg(all(feature = "board-baosec", not(feature = "oem-baosec-lite")))]
     use bao1x_hal::axp2101::VbusIrq;
     use bao1x_hal::usb::driver::{CorigineUsb, CorigineWrapper};
+
+    /// Wait for the pending keyboard report to be accepted by the endpoint.
+    ///
+    /// The transmit queue doubles as "the keys held right now": whatever is in it when a report
+    /// is built is reported as pressed together. That is fine for one keystroke at a time and
+    /// wrong for two, so a keystroke must not be queued until the previous report has gone.
+    ///
+    /// Returns false if it never drained, which means the host is not collecting reports. The
+    /// caller drops that character rather than letting it merge with the next one - a lost
+    /// character is bad, a chord of eight is worse and repeats itself.
+    fn drain(cu: &Bao1xUsb, tt: &ticktimer::Ticktimer, budget_ms: usize) -> bool {
+        // at least a few milliseconds even when the delay is set to zero
+        let deadline = budget_ms.max(5);
+        for _ in 0..deadline {
+            match cu.kbd_tx_queue.try_borrow() {
+                Ok(q) if q.is_empty() => return true,
+                _ => {}
+            }
+            tt.sleep_ms(1).ok();
+        }
+        cu.kbd_tx_queue.try_borrow().map(|q| q.is_empty()).unwrap_or(false)
+    }
     use hw::{Bao1xUsb, UsbIrqReq};
     use num_traits::*;
     use packed_struct::PackedStructSlice;
@@ -536,19 +559,44 @@ pub(crate) fn main_hw() -> ! {
                         KeyMap::Dvorak => mappings::char_to_hid_code_dvorak(ch),
                         _ => mappings::char_to_hid_code_us101(ch),
                     };
+                    // A report is the set of keys held at this instant, not a list of keys to
+                    // type. The queue is emptied when a report is accepted, so if a write is
+                    // refused and the next character is queued on top of it, the two stop
+                    // being consecutive keystrokes and become a chord - the host types both
+                    // at once, and the retry sends that same chord again. Runs like
+                    // "STUVWXYSTUVWXYSTUVWXY" in the middle of the alphabet are that, not
+                    // dropped characters, and no amount of extra delay fixes it because the
+                    // delay is between pushes rather than before them.
+                    //
+                    // So: never let two keystrokes be in flight. Wait for the queue to drain
+                    // before adding to it.
+                    if !drain(&cu, &tt, autotype_delay_ms) {
+                        log::warn!("dropping '{}': previous report never left", ch);
+                        cu.kbd_tx_queue.borrow_mut().clear();
+                        continue;
+                    }
                     for code in codes {
                         cu.kbd_tx_queue.borrow_mut().push_back(code);
                     }
                     // key down
                     cu.sw_irq(UsbIrqReq::KbdTx);
-                    tt.sleep_ms(autotype_delay_ms).ok();
+                    if !drain(&cu, &tt, autotype_delay_ms) {
+                        log::warn!("key down for '{}' was not accepted", ch);
+                        cu.kbd_tx_queue.borrow_mut().clear();
+                        continue;
+                    }
                     // key up
                     {
                         // ensure that borrow_mut() is scoped out before IRQ is fired
                         cu.kbd_tx_queue.borrow_mut().push_back(Keyboard::NoEventIndicated);
                     }
                     cu.sw_irq(UsbIrqReq::KbdTx);
-                    tt.sleep_ms(autotype_delay_ms).ok();
+                    if !drain(&cu, &tt, autotype_delay_ms) {
+                        // A key-up that never lands leaves the host holding the key, which is
+                        // where runs of one repeated letter came from.
+                        log::warn!("key up for '{}' was not accepted", ch);
+                        cu.kbd_tx_queue.borrow_mut().clear();
+                    }
 
                     sent += 1;
                 }
