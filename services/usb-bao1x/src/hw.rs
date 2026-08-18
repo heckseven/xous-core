@@ -97,7 +97,12 @@ impl<'a> Bao1xUsb<'a> {
         // storage!)
 
         #[cfg(feature = "oem-baosec-lite")]
-        let product = "Baosec-lite";
+        // What a browser's serial-port picker shows. It said "Baosec-lite", the board's
+        // name, which tells nobody which of the devices on the list is this badge -
+        // and picking the wrong one looks exactly like a badge that will not answer.
+        // The firmware's name is the useful one here (see theme::BADGE_NAME in
+        // dc34-vault; this crate cannot import it, so the two are kept in step by hand).
+        let product = "S-CAM";
         #[cfg(all(feature = "board-baosec", not(feature = "oem-baosec-lite")))]
         let product = "Baosec";
         #[cfg(feature = "board-baosec")]
